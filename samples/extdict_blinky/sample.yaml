@@ -1,0 +1,24 @@
+sample:
+  name: extdict blinky
+  description: Verbose blinky whose log strings live in external flash and are
+    rendered on the device by the extdict backend
+tests:
+  sample.logging.extdict.blinky:
+    build_only: true
+    tags: logging
+    depends_on: gpio
+    platform_allow: nrf5340dk/nrf5340/cpuapp
+    integration_platforms:
+      - nrf5340dk/nrf5340/cpuapp
+  # Same image plus the shell-based provisioning path. Worth its own build:
+  # a misspelled symbol in a .conf overlay is only a warning, and the whole
+  # point of provision.conf is CONFIG_SHELL_LOG_BACKEND=n, whose absence
+  # would leave LOG_FMT_SECTION_STRIP off with the build still passing.
+  sample.logging.extdict.blinky.provision:
+    build_only: true
+    tags: logging
+    depends_on: gpio
+    extra_args: EXTRA_CONF_FILE=provision.conf
+    platform_allow: nrf5340dk/nrf5340/cpuapp
+    integration_platforms:
+      - nrf5340dk/nrf5340/cpuapp

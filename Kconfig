@@ -1,0 +1,187 @@
+# Copyright (c) 2026 Adrian Soltys <adriansoltys@seelso.net>
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+menuconfig LOG_EXTDICT
+	bool "External-flash dictionary logging (extdict)"
+	depends on LOG
+	depends on LOG_MODE_DEFERRED
+	select LOG_FMT_SECTION
+	select CRC
+	# Promptless prerequisite of LOG_FMT_SECTION_STRIP; normally selected by
+	# Zephyr's own dictionary backends, which this module replaces. Also
+	# makes the build emit log_dictionary.json, handy for host-side
+	# cross-checks of the same stream.
+	select LOG_DICTIONARY_DB
+	imply LOG_FMT_SECTION_STRIP
+	help
+	  Keep the dictionary-logging string database on the device, in a flash
+	  partition, and render standard human-readable text on the device by
+	  fetching format strings on the fly. On platforms where
+	  LOG_FMT_SECTION_STRIP is supported this removes all log format
+	  strings from the firmware image; elsewhere it degrades gracefully to
+	  reading the strings directly from memory.
+
+	  Note: LOG_FMT_SECTION_STRIP requires that no backend selects
+	  LOG_OUTPUT - disable text backends such as LOG_BACKEND_UART.
+
+if LOG_EXTDICT
+
+choice LOG_EXTDICT_IO
+	prompt "Dictionary storage"
+	default LOG_EXTDICT_IO_FLASH_MAP
+
+config LOG_EXTDICT_IO_FLASH_MAP
+	bool "Fixed partition 'log_dict_partition' via the flash map"
+	depends on FLASH_MAP
+	help
+	  Read the dictionary image from the fixed partition with node label
+	  'log_dict_partition' (any flash device the flash map can address,
+	  including external QSPI/SPI NOR).
+
+config LOG_EXTDICT_IO_CUSTOM
+	bool "Application-registered reader"
+	help
+	  The application supplies a struct log_extdict_io via
+	  log_extdict_set_io(). Until it does, lookups report IO_ERROR and the
+	  backend renders placeholders, then recovers once the reader appears.
+
+	  Note: when FLASH_MAP is disabled this variant is also what the
+	  choice silently falls back to - an unexpected "dictionary i/o error"
+	  banner on the console usually means the flash-map reader was not
+	  eligible.
+
+endchoice
+
+config LOG_EXTDICT_MAX_REGIONS
+	int "Maximum dictionary regions"
+	range 1 8
+	default 2
+
+config LOG_EXTDICT_FMT_BUF_SIZE
+	int "Format-string fetch buffer size"
+	default 128
+	help
+	  Longest format string that can be rendered; longer ones truncate.
+
+config LOG_EXTDICT_PKG_BUF_SIZE
+	int "cbprintf package work buffer size"
+	default 512
+	help
+	  Packages larger than this render as a placeholder. Zephyr caps
+	  packages at 1020 bytes.
+
+config LOG_EXTDICT_READ_CHUNK
+	int "Storage read chunk size"
+	default 32
+
+config LOG_EXTDICT_CACHE_SLOTS
+	int "String cache slots (0 disables)"
+	default 8
+
+config LOG_EXTDICT_CACHE_SLOT_SIZE
+	int "String cache slot size"
+	default 64
+	help
+	  Strings longer than a slot are fetched from storage every time.
+
+config LOG_EXTDICT_VERIFY_CRC
+	bool "Verify payload CRC during init"
+	default y
+
+config LOG_EXTDICT_REQUIRE_BUILD_ID_MATCH
+	bool "Refuse a dictionary from a different build"
+	help
+	  When the dictionary's build_id does not match this firmware,
+	  render placeholders instead of potentially wrong strings.
+	  Without this option a warning banner is printed and the
+	  dictionary is used anyway.
+
+config LOG_EXTDICT_PANIC_FETCH
+	bool "Fetch from storage in panic mode"
+	help
+	  Only enable when the dictionary storage driver can complete reads
+	  with interrupts disabled. Otherwise panic-mode lookups are served
+	  from the RAM cache only.
+
+config LOG_EXTDICT_BACKEND
+	bool "Text log backend rendering through the dictionary"
+	default y
+	depends on SERIAL
+	help
+	  A UART log backend producing the same output as the standard text
+	  backend, with format strings and source names resolved through the
+	  external dictionary. Uses the zephyr,log-uart chosen node when
+	  present, the zephyr,console otherwise.
+
+if LOG_EXTDICT_BACKEND
+
+config LOG_EXTDICT_BACKEND_SHOW_COLOR
+	bool "Color err/wrn lines"
+	default y
+	help
+	  Same red/yellow coloring the standard text backend applies. The
+	  stock CONFIG_LOG_BACKEND_SHOW_COLOR cannot be used: its default is
+	  tied to a hardcoded list of in-tree backends.
+
+config LOG_EXTDICT_BACKEND_SRC_BUF_SIZE
+	int "Source name fetch buffer size"
+	default 32
+	help
+	  Longest module name that renders untruncated. A few in-tree Zephyr
+	  modules exceed 32 characters; raise this if their prefixes matter.
+
+config LOG_EXTDICT_BACKEND_LINE_BUF_SIZE
+	int "Line assembly buffer size"
+	default 128
+
+config LOG_EXTDICT_BACKEND_AUTOSTART
+	bool "Activate the backend automatically"
+	default y
+
+endif # LOG_EXTDICT_BACKEND
+
+config LOG_EXTDICT_GEN
+	bool "Generate the dictionary image after each build"
+	default y
+	help
+	  Runs scripts/extdictgen.py as a post-build step, producing
+	  log_dict.bin (and optionally .hex) in the build directory.
+
+if LOG_EXTDICT_GEN
+
+config LOG_EXTDICT_GEN_HEX
+	bool "Also generate Intel HEX at the partition's absolute address"
+	default y if SOC_SERIES_NRF53
+	depends on LOG_EXTDICT_IO_FLASH_MAP
+	depends on BUILD_OUTPUT_HEX
+	help
+	  Emits log_dict.hex placed at LOG_EXTDICT_XIP_BASE plus the
+	  log_dict_partition offset, so memory-mapped external flash can be
+	  programmed with standard tools. Only defaults on where a correct
+	  LOG_EXTDICT_XIP_BASE default is known; set that symbol and enable
+	  this on other memory-mapped flash devices.
+
+	  The partition must be a classic fixed-partitions entry whose reg
+	  address is an offset within its flash device; a
+	  zephyr,mapped-partition node resolves to an absolute address and
+	  would be placed wrongly.
+
+config LOG_EXTDICT_XIP_BASE
+	hex "Memory-mapped base address of the dictionary flash device"
+	default 0x10000000 if SOC_SERIES_NRF53
+	default 0x0
+	depends on LOG_EXTDICT_GEN_HEX
+	help
+	  Absolute address where offset 0 of the flash device holding
+	  log_dict_partition is visible to the programmer.
+
+config LOG_EXTDICT_GEN_MERGED_HEX
+	bool "Merge firmware and dictionary into extdict_merged.hex"
+	default y
+	depends on LOG_EXTDICT_GEN_HEX
+	help
+	  One-shot programming: west flash --hex-file extdict_merged.hex.
+
+endif # LOG_EXTDICT_GEN
+
+endif # LOG_EXTDICT

@@ -1,0 +1,23 @@
+/*
+ * Copyright (c) 2026 Adrian Soltys <adriansoltys@seelso.net>
+ *
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
+
+/* The dictionary image is programmed into the first 64 KiB of the DK's 8 MiB
+ * MX25R64 QSPI NOR (already enabled by the board devicetree). One erase block
+ * comfortably holds a log_strings section of ~12 KiB; it is read-only at
+ * runtime.
+ */
+&mx25r64 {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		log_dict_partition: partition@0 {
+			label = "log_dict";
+			reg = <0x00000000 0x00010000>;
+		};
+	};
+};

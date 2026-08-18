@@ -1,0 +1,494 @@
+<title>Extdict Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+
+<style>
+  /* Sibling identity to the "Dictionary Logging Internals" reference:
+     same type system, indigo/copper accent pair for the module's own design. */
+  :root {
+    --bg:        #EAECF3;
+    --surface:   #FAFBFD;
+    --surface-2: #F0F2F8;
+    --ink:       #171A26;
+    --ink-2:     #4E5468;
+    --ink-3:     #6E7488;
+    --rule:      #C9CEDE;
+    --rule-soft: #DDE1EC;
+    --device:    #3B4CC0;
+    --device-bg: #E2E6F7;
+    --host:      #A85B18;
+    --host-bg:   #F6E8D8;
+    --ok:        #1B7A4A;
+    --code-bg:   #EFF1F7;
+    --shadow:    0 1px 2px rgba(23, 26, 38, .06), 0 6px 20px -12px rgba(23, 26, 38, .18);
+
+    --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+    --body: "Source Serif 4", Georgia, "Times New Roman", serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg:        #101320;
+      --surface:   #171B2A;
+      --surface-2: #1D2233;
+      --ink:       #DCE0EC;
+      --ink-2:     #8E94A8;
+      --ink-3:     #767C90;
+      --rule:      #2B3044;
+      --rule-soft: #232838;
+      --device:    #8B9AE8;
+      --device-bg: #1D2440;
+      --host:      #DE9A55;
+      --host-bg:   #33250F;
+      --ok:        #4BBE85;
+      --code-bg:   #1B2030;
+      --shadow:    0 1px 2px rgba(0,0,0,.4), 0 6px 20px -12px rgba(0,0,0,.7);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg:        #101320;
+    --surface:   #171B2A;
+    --surface-2: #1D2233;
+    --ink:       #DCE0EC;
+    --ink-2:     #8E94A8;
+    --ink-3:     #767C90;
+    --rule:      #2B3044;
+    --rule-soft: #232838;
+    --device:    #8B9AE8;
+    --device-bg: #1D2440;
+    --host:      #DE9A55;
+    --host-bg:   #33250F;
+    --ok:        #4BBE85;
+    --code-bg:   #1B2030;
+    --shadow:    0 1px 2px rgba(0,0,0,.4), 0 6px 20px -12px rgba(0,0,0,.7);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--body); font-size: 17px; line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { max-width: 1180px; margin: 0 auto; padding: 0 20px 96px; }
+
+  header.masthead { padding: 60px 0 34px; border-bottom: 2px solid var(--ink); margin-bottom: 42px; }
+  .eyebrow {
+    font-family: var(--mono); font-size: 11.5px; font-weight: 500;
+    letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 16px;
+  }
+  h1 {
+    font-family: var(--display); font-weight: 700;
+    font-size: clamp(2.1rem, 5vw, 3.3rem); line-height: 1.04;
+    letter-spacing: -.028em; text-wrap: balance; margin: 0 0 18px;
+  }
+  .standfirst { font-size: 1.15rem; line-height: 1.55; color: var(--ink-2); max-width: 64ch; margin: 0 0 26px; }
+  .provenance { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    font-family: var(--mono); font-size: 11.5px; font-weight: 500;
+    padding: 5px 10px; border: 1px solid var(--rule); border-radius: 2px;
+    background: var(--surface); color: var(--ink-2); white-space: nowrap;
+  }
+  .chip.ok { color: var(--ok); border-color: var(--ok); }
+
+  main { display: flex; flex-direction: column; gap: 52px; }
+  section { display: flex; flex-direction: column; gap: 18px; }
+  .sec-num { font-family: var(--mono); font-size: 11.5px; font-weight: 600; letter-spacing: .1em; color: var(--host); }
+  h2 {
+    font-family: var(--display); font-weight: 700;
+    font-size: clamp(1.4rem, 2.8vw, 1.8rem); line-height: 1.14;
+    letter-spacing: -.02em; text-wrap: balance; margin: 0;
+  }
+  h3 { font-family: var(--display); font-weight: 600; font-size: 1.05rem; letter-spacing: -.012em; margin: 10px 0 0; text-wrap: balance; }
+  p { margin: 0; max-width: 68ch; }
+  section > ul, section > ol { margin: 0; padding-left: 1.15em; max-width: 68ch; display: flex; flex-direction: column; gap: 9px; }
+  li::marker { color: var(--ink-3); }
+  code {
+    font-family: var(--mono); font-size: .855em; background: var(--code-bg);
+    padding: 1.5px 5px; border-radius: 2px; border: 1px solid var(--rule-soft);
+    word-break: break-word;
+  }
+  a { color: var(--device); text-underline-offset: 2px; }
+  a:focus-visible { outline: 2px solid var(--device); outline-offset: 2px; }
+
+  .code {
+    background: var(--surface); border: 1px solid var(--rule); border-radius: 3px;
+    overflow-x: auto; box-shadow: var(--shadow);
+  }
+  .code-label {
+    font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .07em;
+    text-transform: uppercase; color: var(--ink-3); padding: 9px 14px;
+    border-bottom: 1px solid var(--rule-soft); background: var(--surface-2); position: sticky; left: 0;
+  }
+  .code pre { margin: 0; padding: 14px; font-family: var(--mono); font-size: 12.6px; line-height: 1.62; white-space: pre; }
+  .code pre .c { color: var(--ink-3); }
+  .code pre .k { color: var(--host); font-weight: 500; }
+  .code pre .g { color: var(--ok); }
+
+  .tw { overflow-x: auto; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); box-shadow: var(--shadow); }
+  table { border-collapse: collapse; width: 100%; font-size: 14.2px; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--rule-soft); vertical-align: top; }
+  thead th {
+    font-family: var(--display); font-weight: 600; font-size: 11.5px; letter-spacing: .075em;
+    text-transform: uppercase; color: var(--ink-3); background: var(--surface-2); white-space: nowrap;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  td code { background: transparent; border: none; padding: 0; font-size: .93em; }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .good { color: var(--ok); font-weight: 600; }
+
+  figure {
+    margin: 6px 0 0; background: var(--surface); border: 1px solid var(--rule);
+    border-radius: 3px; padding: 22px 20px 16px; box-shadow: var(--shadow); overflow-x: auto;
+  }
+  figure svg { display: block; max-width: 100%; height: auto; margin: 0 auto; color: var(--ink-2); }
+  figcaption {
+    font-size: 13.4px; line-height: 1.5; color: var(--ink-2); margin-top: 16px;
+    padding-top: 13px; border-top: 1px solid var(--rule-soft); max-width: 74ch;
+  }
+  figcaption b { font-family: var(--display); font-weight: 600; color: var(--ink); font-size: 12.6px; }
+
+  .svg-box    { fill: var(--surface-2); stroke: var(--rule); stroke-width: 1.5; }
+  .svg-box-d  { fill: var(--device-bg); stroke: var(--device); stroke-width: 1.5; }
+  .svg-box-h  { fill: var(--host-bg); stroke: var(--host); stroke-width: 1.5; }
+  .svg-t   { font-family: var(--mono); font-size: 11.5px; fill: var(--ink); }
+  .svg-t-s { font-family: var(--mono); font-size: 10px; fill: var(--ink-2); }
+  .svg-lbl { font-family: var(--display); font-size: 11px; font-weight: 600; letter-spacing: .07em; fill: var(--ink-3); }
+  .svg-d { fill: var(--device); }
+  .svg-h { fill: var(--host); }
+  .svg-line { stroke: currentColor; stroke-width: 1.5; fill: none; }
+
+  .note {
+    border-left: 3px solid var(--host); background: var(--surface);
+    padding: 14px 18px; border-radius: 0 3px 3px 0; font-size: 15.4px; line-height: 1.55; max-width: 70ch;
+  }
+  .note.d { border-left-color: var(--device); }
+  .note .tag {
+    display: block; font-family: var(--display); font-size: 11px; font-weight: 600;
+    letter-spacing: .09em; text-transform: uppercase; color: var(--host); margin-bottom: 5px;
+  }
+  .note.d .tag { color: var(--device); }
+
+  .console {
+    background: #14161d; border-radius: 3px; border: 1px solid var(--rule);
+    overflow-x: auto; box-shadow: var(--shadow);
+  }
+  .console pre { margin: 0; padding: 14px; font-family: var(--mono); font-size: 12.3px; line-height: 1.6; color: #d6d9e0; white-space: pre; }
+  .console .ts { color: #8a90a5; }
+  .console .err { color: #ff6b6b; }
+  .console .ban { color: #74c7a5; }
+
+  hr.div { border: none; border-top: 1px solid var(--rule); margin: 8px 0 0; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+
+<div class="shell">
+  <header class="masthead">
+    <p class="eyebrow">Module design · implemented &amp; hardware-validated</p>
+    <h1>Extdict Architecture</h1>
+    <p class="standfirst">
+      Dictionary logging with the dictionary on the device: format strings leave internal
+      flash, land in an external-flash partition, and a backend renders standard text by
+      fetching them on the fly. The console user cannot tell the difference.
+    </p>
+    <div class="provenance">
+      <span class="chip">Zephyr module · MIT</span>
+      <span class="chip">Adrian Soltys</span>
+      <span class="chip ok">parity 88/88 lines on nRF5340 DK</span>
+      <span class="chip ok">13/13 unit tests</span>
+      <span class="chip ok">23 review findings fixed</span>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ============================================================ -->
+    <section>
+      <p class="sec-num">THESIS</p>
+      <h2>Reuse the address, move the bytes, decode where they land</h2>
+      <p>
+        Zephyr's stock mechanism already does the hard half: every log format string is
+        identified by its link-time address and stripped from the image. What it gives up is
+        the console — the wire carries message IDs, and only a host-side Python parser with a
+        per-build JSON can read them. extdict changes exactly one thing: <b>the string
+        database travels with the device</b>, in a flash partition, and the decoding happens
+        in the log backend. Same strip, same addresses, same savings — human-readable serial
+        port.
+      </p>
+
+      <figure>
+        <svg viewBox="0 0 860 302" role="img" aria-label="Data flow: at build time extdictgen copies the log_strings section from the ELF into a dictionary image flashed to external flash; at runtime the backend resolves the format pointer through that partition and renders text">
+          <text class="svg-lbl svg-h" x="20" y="20">HOST · BUILD TIME</text>
+          <rect class="svg-box" x="20" y="30" width="180" height="52" rx="2"/>
+          <text class="svg-t" x="34" y="52">zephyr.elf</text>
+          <text class="svg-t-s" x="34" y="68">log_strings @ 0x00100000</text>
+
+          <line class="svg-line" x1="200" y1="56" x2="248" y2="56" marker-end="url(#ar)"/>
+          <text class="svg-t-s" x="204" y="46">reads</text>
+
+          <rect class="svg-box-h" x="250" y="30" width="190" height="52" rx="2"/>
+          <text class="svg-t svg-h" x="264" y="52">extdictgen.py</text>
+          <text class="svg-t-s" x="264" y="68">section bytes → image</text>
+
+          <line class="svg-line" x1="440" y1="56" x2="488" y2="56" marker-end="url(#ar)"/>
+          <text class="svg-t-s" x="444" y="46">emits</text>
+
+          <rect class="svg-box" x="490" y="30" width="180" height="52" rx="2"/>
+          <text class="svg-t" x="504" y="52">extdict_merged.hex</text>
+          <text class="svg-t-s" x="504" y="68">app + dictionary</text>
+
+          <line class="svg-line" x1="580" y1="82" x2="580" y2="118" marker-end="url(#ar)"/>
+          <text class="svg-t-s" x="590" y="104">west flash (one shot)</text>
+
+          <text class="svg-lbl svg-d" x="20" y="122">DEVICE · RUN TIME</text>
+          <rect class="svg-box" x="20" y="132" width="200" height="64" rx="2"/>
+          <text class="svg-t" x="34" y="154">internal flash</text>
+          <text class="svg-t-s" x="34" y="170">code · 0 format strings</text>
+          <text class="svg-t-s" x="34" y="184">pkg: [desc][0x00100da8][args]</text>
+
+          <rect class="svg-box" x="490" y="132" width="270" height="64" rx="2"/>
+          <text class="svg-t" x="504" y="154">QSPI NOR · log_dict_partition</text>
+          <text class="svg-t-s" x="504" y="170">hdr 64 B · regions · section bytes</text>
+          <text class="svg-t-s" x="504" y="184">lookup = file_off + (addr − base)</text>
+
+          <rect class="svg-box-d" x="180" y="226" width="330" height="56" rx="2"/>
+          <text class="svg-t svg-d" x="194" y="248">log_backend_extdict</text>
+          <text class="svg-t-s" x="194" y="266">fetch → patch fmt ptr → cbpprintf → UART</text>
+
+          <line class="svg-line" x1="120" y1="196" x2="240" y2="226" marker-end="url(#ar)"/>
+          <text class="svg-t-s" x="96" y="216">log msg (deferred)</text>
+          <line class="svg-line" x1="600" y1="196" x2="450" y2="226" marker-end="url(#ar)"/>
+          <text class="svg-t-s" x="530" y="216">1–3 chunked reads (LRU-cached)</text>
+
+          <line class="svg-line" x1="510" y1="254" x2="620" y2="254" marker-end="url(#ar)"/>
+          <text class="svg-t-s" x="628" y="250">[00:00:01.234,567] &lt;inf&gt;</text>
+          <text class="svg-t-s" x="628" y="264">dict_blinky: text …</text>
+
+          <defs>
+            <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M 0 1 L 9 5 L 0 9 z" fill="currentColor"/>
+            </marker>
+          </defs>
+        </svg>
+        <figcaption>
+          <b>One new hop, no new identity scheme.</b> The package on the wire is unchanged from
+          stock dictionary logging; the backend intercepts it before rendering, resolves the
+          format pointer through the partition, and hands the patched package to the same
+          <code>cbpprintf()</code> every text backend uses.
+        </figcaption>
+      </figure>
+    </section>
+
+    <!-- ============================================================ -->
+    <section>
+      <p class="sec-num">01</p>
+      <h2>The dictionary needs no index</h2>
+      <p>
+        The design question was "what structure makes flash reads small and RAM cost near
+        zero" — and the answer is that Zephyr already built it. Strings are identified by
+        address; the section is contiguous; so an image that stores the <b>section bytes
+        verbatim</b> makes <code>address − region.base</code> the exact byte offset of the
+        string. Lookup is one bounded read sequence (32-byte chunks until NUL), no hash
+        table, no offset array, no RAM copy of anything but a 64-byte header and a
+        16-byte-per-region table.
+      </p>
+
+      <div class="code">
+        <div class="code-label">doc/format.md — image v1 (little/big endian per target)</div>
+<pre>offset 0   <span class="k">header, 64 B</span>   magic "ZXD1" · version · flags · <span class="g">build_id (FNV-1a-64)</span> ·
+                            payload_crc32 · payload_len · region_count · build_str[24]
+offset 64  <span class="k">region table</span>   region_count × { base, len, file_off, rsvd }   (0..8 regions)
+aligned    <span class="k">payload</span>        verbatim log_strings section bytes, first region @ 256-align
+
+lookup(addr):  region where base ≤ addr &lt; base+len
+               → read file_off + (addr − base), chunked, until NUL, clamped to region end</pre>
+      </div>
+
+      <ul>
+        <li><b>RAM cost:</b> header copy + regions ≈ 100 B, one read buffer (32 B), an LRU
+          cache (default 8 × 64 B, <code>0</code> disables), two render buffers. Measured
+          total with defaults: <span class="num">1 595 B</span> — every piece Kconfig-tunable.</li>
+        <li><b>Read cost per message:</b> cache hit → zero flash reads. Miss → 1–3 chunked
+          reads of the string bytes only. A blink-loop workload converges to ~100 % hits.</li>
+        <li><b>Region table, not a single range:</b> future net-core forwarding or a second
+          stripped section is an image-format no-op — add a region.</li>
+      </ul>
+
+      <div class="note d">
+        <span class="tag">Identity binding — proven on hardware</span>
+        Two independent checks: the FNV-1a-64 of <code>BUILD_VERSION</code> (catches
+        different builds) and region base/len vs the firmware's own
+        <code>_log_strings_list_start/_end</code> (catches same-version relinks). The
+        hardware test flashed a relinked app over yesterday's dictionary: version hashes
+        were <em>identical</em>, and the geometry check alone flagged
+        <code>dictionary build mismatch</code>. build_id 0 means "unknown" and skips the
+        hash comparison, per the format spec.
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section>
+      <p class="sec-num">02</p>
+      <h2>The appender: a backend, not a patch</h2>
+      <p>
+        The on-device decoder is an ordinary deferred-mode log backend
+        (<code>LOG_BACKEND_DEFINE</code>), which is what makes this a clean out-of-tree
+        module. Per message it resolves two pointers that may live in the stripped section —
+        the package's format string and the module name — and reuses stock machinery for
+        everything else:
+      </p>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Step</th><th>Mechanism</th></tr></thead>
+          <tbody>
+            <tr><td>Source name</td><td><code>log_const[source_id].name</code> is a dict-range pointer under strip → fetched (cached; modules repeat)</td></tr>
+            <tr><td>Format string</td><td>package copied to a work buffer, <code>hdr-&gt;fmt</code> patched to the fetched RAM string — the copy uses <code>cbprintf_package_hdr_ext</code>, correct on 32/64-bit layouts</td></tr>
+            <tr><td>Truncation safety</td><td>a fetch cut mid-conversion (<code>"…%"</code>) would make <code>cbvprintf()</code> walk past the buffer; a linear sanitizer cuts at the opening <code>%</code> of any unterminated specifier</td></tr>
+            <tr><td>Rendering</td><td><code>cbpprintf()</code> — the same formatter every backend uses; only the ~300-line prefix/hexdump/color port is module code, because <code>LOG_FMT_SECTION_STRIP</code> forbids linking <code>log_output.c</code></td></tr>
+            <tr><td>Passthrough</td><td>a format pointer <em>not</em> in dict range is used as-is — which is the entire portability story for platforms without linker-devnull support</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Proven identical, not claimed identical</h3>
+      <p>
+        The same 26-log-site app was built twice — stock text backend vs extdict — and both
+        runs captured from the DK. After normalizing run-variant values (timestamps, cycle
+        counts): <b class="good">88 of 88 lines byte-identical</b>, including color escapes,
+        the <code>module.function</code> dot-join on debug lines, and hexdump block layout.
+      </p>
+      <div class="console">
+<pre><span class="ban">extdict: dictionary ready, build 'v4.4.0-12086-g86dd2f3b0' id 0x896ea87f89bd7856, expected 0x896ea87f89bd7856</span>
+<span class="ts">[00:00:00.250,122]</span> &lt;inf&gt; dict_blinky: === dict-blinky v0.4.12 starting (built Aug 18 2026 20:24:46) ===
+<span class="ts">[00:00:06.402,557]</span> &lt;dbg&gt; dict_blinky.main: sensor frame snapshot
+                                     c0 c1 c2 c3 c4 c5 c6 c7  c8 c9 ca cb cc cd ce cf |........ ........
+<span class="err">[00:00:06.402,587] &lt;err&gt; dict_blinky: simulated fault 0xbad1 on channel 3 after 24 toggles (mask 0xdeadbeef, retry 1/3)</span></pre>
+      </div>
+
+      <h3>Failure is a rendering mode, not a crash</h3>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Condition</th><th>Behavior (all hardware-tested)</th></tr></thead>
+          <tbody>
+            <tr><td>Partition erased / no image</td><td>banner <code>dictionary missing</code>; every line renders <code>&lt;dict!0x00102200&gt;</code> + bounded package hex — recoverable later on a host that has the ELF</td></tr>
+            <tr><td>Stale dictionary</td><td>banner <code>dictionary build mismatch</code>; decodes anyway (bounded wrong-text) or placeholder-only with <code>REQUIRE_BUILD_ID_MATCH</code></td></tr>
+            <tr><td>Corrupt image</td><td>magic/version/region-bounds/CRC validation → <code>missing</code>; region reads are clamped so hostile headers cannot direct reads out of bounds</td></tr>
+            <tr><td>Panic</td><td>storage untouched unless <code>PANIC_FETCH</code> declares the driver panic-safe — including the lazy-init path; cache still serves</td></tr>
+            <tr><td>Oversized package / long string</td><td>bounded placeholder / sanitized truncation</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section>
+      <p class="sec-num">03</p>
+      <h2>Integration is two lines and a partition</h2>
+      <div class="code">
+        <div class="code-label">consumer project — the whole integration</div>
+<pre><span class="c"># prj.conf</span>
+CONFIG_LOG_EXTDICT=y
+CONFIG_LOG_BACKEND_UART=n   <span class="c"># a text backend would select LOG_OUTPUT and disable the strip</span>
+
+<span class="c">/* board overlay — any flash-map device */</span>
+&amp;mx25r64 {
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = &lt;1&gt;; #size-cells = &lt;1&gt;;
+        log_dict_partition: partition@0 { label = "log_dict"; reg = &lt;0x0 0x10000&gt;; };
+    };
+};</pre>
+      </div>
+      <p>
+        <code>LOG_EXTDICT</code> selects every prerequisite itself (including the promptless
+        <code>LOG_DICTIONARY_DB</code> that gates the strip). The post-build hook — a module
+        CMake extension, no Zephyr patch — emits <code>log_dict.bin</code>,
+        <code>log_dict.hex</code> at the partition's absolute address, and
+        <code>extdict_merged.hex</code>; on the nRF5340 DK,
+        <code>west flash --hex-file extdict_merged.hex</code> programs internal flash and
+        QSPI in one operation through the existing runner. The generator also enforces the
+        partition size at build time.
+      </p>
+
+      <h3>Flexibility surface</h3>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Axis</th><th>Mechanism</th></tr></thead>
+          <tbody>
+            <tr><td>Storage</td><td>flash-map partition (default, any flash device) or <code>log_extdict_set_io()</code> — any reader: filesystem file, memory, remote</td></tr>
+            <tr><td>Memory budget</td><td>Kconfig: package/format/line/source buffers, cache slots &amp; slot size, read chunk</td></tr>
+            <tr><td>Policy</td><td>CRC verify on/off, strict vs lenient build-id, panic fetch, colors, autostart</td></tr>
+            <tr><td>Platforms</td><td>strip targets (Cortex-M, RV32) get the flash savings; every other target builds the same config and passes format pointers through — verified on native_sim</td></tr>
+            <tr><td>Coexistence</td><td>an ordinary backend: the stock <em>binary</em> dictionary backend can run beside it for host-side capture of the same stream</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section>
+      <p class="sec-num">04</p>
+      <h2>Measured cost, honest break-even</h2>
+      <div class="tw">
+        <table>
+          <thead><tr><th>nRF5340 DK, 26-log-site sample</th><th>stock text backend</th><th>extdict</th></tr></thead>
+          <tbody>
+            <tr><td>format strings in internal flash</td><td class="num">14 464 B</td><td class="num good">0 B (QSPI only)</td></tr>
+            <tr><td>module code (core + backend)</td><td class="num">—</td><td class="num">3 286 B</td></tr>
+            <tr><td>static RAM (default buffers)</td><td class="num">—</td><td class="num">1 595 B</td></tr>
+            <tr><td>flash driver + flash map</td><td class="num">—</td><td class="num">≈ 4 700 B (if not already present)</td></tr>
+            <tr><td>console output</td><td>reference</td><td class="good">88/88 lines identical</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        On this deliberately tiny sample the module costs more than it saves — the QSPI
+        stack alone outweighs 14 KB of strings. The honest break-even: <b>≈ 7 KB of format
+        strings when the external-flash stack is already in the build</b> (any product with
+        FOTA or external storage), ≈ 18 KB when it is not. Format-string sections in real
+        applications run tens to hundreds of KB and grow with every log site; the module
+        cost is constant.
+      </p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section>
+      <p class="sec-num">05</p>
+      <h2>Limitations and the upstream path</h2>
+      <ul>
+        <li><b>Deferred mode only</b> (Kconfig-enforced): flash reads cannot run in the
+          immediate-mode caller context.</li>
+        <li>A <code>%s</code> argument pointing <em>into</em> the stripped section faults —
+          the same class of caveat as upstream's <code>%p</code> rule; ordinary literal
+          arguments live in rodata and are unaffected. Roadmap: patch RO-string argument
+          indexes via <code>LOG_MSG_APPEND_RO_STRING_LOC</code>.</li>
+        <li>A settled missing/mismatch verdict holds until reboot — flash the dictionary
+          with the app (the merged hex makes that the default workflow).</li>
+        <li>Same-length string edits under an unchanged version string are undetectable;
+          geometry catches anything that moves an address. A content-hash strict mode is
+          the roadmap fix.</li>
+        <li>Hex placement requires a classic fixed-partitions node
+          (<code>zephyr,mapped-partition</code> resolves to absolute addresses).</li>
+      </ul>
+      <div class="note">
+        <span class="tag">Contribution shape</span>
+        The module is deliberately shaped like <code>subsys/logging/backends/</code>. The
+        one upstream change that would collapse ~300 lines of ported formatter:
+        <code>LOG_FMT_SECTION_STRIP</code>'s <code>depends on !LOG_OUTPUT</code> encodes
+        "text rendering needs in-image strings" — an assumption this backend disproves.
+        Relax it (e.g. <code>!LOG_OUTPUT || LOG_BACKEND_DICT_STORAGE</code>) and the
+        backend can reuse <code>log_output.c</code> wholesale. Until then it ships MIT as a
+        module; an in-tree contribution would relicense to Apache-2.0.
+      </div>
+      <hr class="div">
+      <p style="font-size:13.4px;color:var(--ink-2);">
+        Validation: byte-parity capture, erased-partition and stale-dictionary scenarios on
+        an nRF5340 DK (J-Link 1050011968); 13 ztests on native_sim over the flash simulator;
+        a 26-finding adversarial review (5 reviewers, 26 verifiers) with all 23 confirmed
+        findings fixed and re-verified. Repo: <code>/workdir/extdict</code> — core 616 lines,
+        backend ~700, generator ~460, MIT, Zephyr-style headers.
+      </p>
+    </section>
+
+  </main>
+</div>

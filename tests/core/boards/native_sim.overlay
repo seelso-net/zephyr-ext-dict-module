@@ -1,0 +1,25 @@
+/*
+ * Copyright (c) 2026 Adrian Soltys <adriansoltys@seelso.net>
+ *
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
+
+/*
+ * The dictionary image lives in the upper half of the 2 MiB simulated flash,
+ * past storage_partition (which ends at 0x100000), so none of the board's
+ * own partitions move. A classic "fixed-partitions" table is used - unlike
+ * the board's "zephyr,mapped-partition" entries it resolves through both
+ * PARTITION_ID() and DT_FIXED_PARTITION_ID().
+ */
+&flash0 {
+	extdict_partitions: extdict-partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		log_dict_partition: partition@100000 {
+			label = "log_dict";
+			reg = <0x00100000 0x00020000>;
+		};
+	};
+};

@@ -1,0 +1,172 @@
+# Copyright (c) 2026 Adrian Soltys <adriansoltys@seelso.net>
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# CI for the extdict Zephyr module.
+#
+#   tooling  - pytest over tests/tooling (host tools: extdictgen.py,
+#              extdict_load.py). Plain runner, no Zephyr, no toolchain.
+#   twister  - the ztest suites on native_sim and the sample builds on
+#              nrf5340dk. Runs in the official Zephyr CI container so the
+#              Zephyr SDK is already present.
+#
+# HONESTY NOTE - what was and was not verified before committing this file.
+# Every command below was run by hand in a local Zephyr v4.4.99 dev container
+# (west 1.5.0, Zephyr SDK 1.0.1, pytest 9.1.1) and passed there:
+#   * west twister -p native_sim -T <module>/tests -x=EXTRA_ZEPHYR_MODULES=<module>
+#     with the module OUTSIDE the west workspace, exactly as laid out here
+#   * west twister -p nrf5340dk/nrf5340/cpuapp -T <module>/samples ...
+#   * python3 -m pytest tests/tooling -v
+# What could NOT be verified there, because that container has no network and
+# no Actions runner:
+#   * that the workspace bootstrap (west init / west update) completes - it
+#     needs to clone Zephyr and its modules from github.com
+#   * which tags of ghcr.io/zephyrproject-rtos/ci currently exist, hence the
+#     ":latest" below (see the comment on the container)
+# Treat the first green run on GitHub as the real acceptance test.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------------
+  # Host tooling: pure Python, nothing Zephyr about it.
+  # ---------------------------------------------------------------------
+  tooling:
+    name: host tooling (pytest)
+    runs-on: ubuntu-24.04
+
+    steps:
+      # Actions are pinned to their major release tags. A commit SHA is the
+      # stronger pin; it is deliberately not used here because this file was
+      # authored offline and a made-up SHA is worse than an honest tag.
+      - name: Check out extdict
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install host-tool dependencies
+        # pyelftools + intelhex: imported by scripts/extdictgen.py.
+        # pyserial:              imported by scripts/extdict_load.py.
+        run: python3 -m pip install --upgrade pytest pyelftools intelhex pyserial
+
+      # Name the path: pytest finds tests/tooling/pytest.ini by walking up
+      # from its arguments, so a bare "pytest" from the repository root runs
+      # the same files with no configuration at all - no sys.path entry for
+      # scripts/ (the suites happen to repeat it themselves), no -ra, no
+      # norecursedirs. Exit code 5 here means "collected nothing", which is a
+      # failure worth having: it is what a deleted or unimported suite looks
+      # like.
+      - name: Run the tooling test suites
+        run: python3 -m pytest tests/tooling -v
+
+  # ---------------------------------------------------------------------
+  # Device-side suites and sample builds.
+  # ---------------------------------------------------------------------
+  twister:
+    name: twister (native_sim + nrf5340dk)
+    runs-on: ubuntu-24.04
+
+    # The official Zephyr CI image ships the SDK, CMake, Ninja, dtc and the
+    # Python requirements, so no toolchain setup step is needed.
+    #
+    # ":latest" is a deliberate, documented compromise, not an oversight: a
+    # dated tag (ghcr.io/zephyrproject-rtos/ci:v0.28.x) is the reproducible
+    # choice, but this file was written without network access and inventing
+    # a tag that may 404 would break CI on the first run for no gain. Pin it
+    # to a tag you have actually pulled, and keep that tag in step with
+    # ZEPHYR_REV below - the container only has to be new enough for the
+    # Zephyr revision it builds.
+    #
+    # Both the image and the Zephyr revision can be overridden per repository
+    # (Settings -> Secrets and variables -> Actions -> Variables) without
+    # touching this file: set ZEPHYR_CI_IMAGE / ZEPHYR_REV there.
+    container:
+      image: ${{ vars.ZEPHYR_CI_IMAGE || 'ghcr.io/zephyrproject-rtos/ci:latest' }}
+
+    env:
+      # Where the SDK lives inside the CI image.
+      CMAKE_PREFIX_PATH: /opt/toolchains
+      # Zephyr revision the module is built against. The module needs
+      # LOG_FMT_SECTION / LOG_FMT_SECTION_STRIP (present since v4.4.0) and is
+      # developed against main; it was last validated on
+      # v4.4.0-12086-g86dd2f3b0295. Pin this to a tag (e.g. v4.4.2) if you
+      # would rather have reproducible runs than early warning of upstream
+      # breakage.
+      ZEPHYR_REV: ${{ vars.ZEPHYR_REV || 'main' }}
+
+    steps:
+      - name: Check out extdict
+        uses: actions/checkout@v4
+        with:
+          path: extdict
+
+      # The checkout is owned by the runner user while the container runs as
+      # root; without this, every git call inside it trips "detected dubious
+      # ownership in repository".
+      - name: Let git use the checked-out repositories
+        run: git config --global --add safe.directory '*'
+
+      # extdict is not a west project, so the workspace is built from stock
+      # upstream Zephyr and the module is handed to the build as an extra
+      # module (below). This keeps the module free of a CI-only west.yml.
+      - name: Create the west workspace
+        run: west init -m https://github.com/zephyrproject-rtos/zephyr --mr "$ZEPHYR_REV" workspace
+
+      - name: Fetch the Zephyr modules
+        working-directory: workspace
+        # -o=--depth=1 -n: shallow, tagless module clones. Roughly halves the
+        # bootstrap; the build reads no module history.
+        run: west update -o=--depth=1 -n
+
+      # native_sim has no LINKER_DEVNULL support, so LOG_FMT_SECTION_STRIP is
+      # unavailable and the module runs in passthrough mode here. That is the
+      # fallback path the core tests exercise on purpose.
+      - name: ztest suites on native_sim
+        working-directory: workspace
+        run: |
+          west twister -p native_sim \
+            -T "$GITHUB_WORKSPACE/extdict/tests" \
+            -x=EXTRA_ZEPHYR_MODULES="$GITHUB_WORKSPACE/extdict" \
+            --outdir twister-out-native --inline-logs
+
+      # The other half of the story: a Cortex-M target, where the strip is
+      # real. Both sample scenarios are build_only, so this needs no board -
+      # it proves the linker strip, the post-build extdictgen.py run and the
+      # hex/merged-hex generation still work. Hardware runs stay manual, see
+      # doc/flashing.md.
+      - name: sample builds on nrf5340dk (string-strip path)
+        working-directory: workspace
+        run: |
+          west twister -p nrf5340dk/nrf5340/cpuapp \
+            -T "$GITHUB_WORKSPACE/extdict/samples" \
+            -x=EXTRA_ZEPHYR_MODULES="$GITHUB_WORKSPACE/extdict" \
+            --outdir twister-out-nrf --inline-logs
+
+      # The generated dictionary image is the module's actual product; keep
+      # it (and the reports) so a failure can be inspected without a rebuild.
+      - name: Collect reports and dictionary artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: twister-reports
+          if-no-files-found: warn
+          path: |
+            workspace/twister-out-*/twister.json
+            workspace/twister-out-*/twister.xml
+            workspace/twister-out-*/**/handler.log
+            workspace/twister-out-*/**/build.log
+            workspace/twister-out-*/**/zephyr/log_dict.bin
+            workspace/twister-out-*/**/zephyr/log_dict.json

@@ -20,13 +20,13 @@
  * log_extdict_get_str() with an address outside the dictionary regions
  * other than a real, readable string.
  *
- * Not covered here, on purpose: the image-validation negatives (bad magic,
- * unknown version, truncated header, CRC mismatch, build-id mismatch,
- * missing partition). log_extdict_init() latches its state on the first
- * call, so a second, deliberately corrupted image cannot be evaluated in
- * the same binary; those cases need one test binary per scenario. Panic
- * mode is left out for the same reason - log_extdict_panic() is a one-way
- * switch that would leak into every test that runs after it.
+ * This suite is the happy path, and only the happy path.
+ * log_extdict_init() latches its state on the first call, so a second,
+ * deliberately corrupted image cannot be evaluated in the same binary, and
+ * log_extdict_panic() is a one-way switch that would leak into every test
+ * running after it. The negatives therefore live in one twister scenario
+ * per verdict, listed in ../testcase.yaml and built from src/test_image.c,
+ * src/test_io.c, src/test_panic.c and src/test_panic_uninit.c.
  */
 
 #include <string.h>

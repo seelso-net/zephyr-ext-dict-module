@@ -1,14 +1,144 @@
 # Copyright (c) 2026 Adrian Soltys <adriansoltys@seelso.net>
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
+# log_extdict_init() latches its verdict: NO_DICT, READY and MISMATCH are
+# final, so a test binary can observe exactly one of them. Every image that
+# has to be rejected therefore gets its own scenario - one binary, one
+# verdict - built from src/test_image.c with -DEXTDICT_CASE selecting the
+# corruption. The same reasoning applies to log_extdict_panic(), a one-way
+# switch that would leak into every test running after it.
+#
+# All the negative scenarios read the image through a test-owned reader
+# (custom_io.conf) instead of the flash map, which is what makes a truncated
+# image, a dead device and a reader that must not be called expressible.
+
 common:
   platform_allow:
     - native_sim
   integration_platforms:
     - native_sim
+  tags:
+    - extdict
+    - logging
 
 tests:
-  logging.extdict.core:
-    tags:
-      - extdict
-      - logging
+  # The happy path against the real flash map, on a fully valid image.
+  logging.extdict.core: {}
+
+  # Storage failures, reader registration and recovery.
+  logging.extdict.custom_io:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=io']
+
+  # Panic mode: cache-only lookups, storage untouched.
+  logging.extdict.panic:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=panic']
+
+  # ... and the opposite decision, where fetching in panic is allowed.
+  logging.extdict.panic_fetch:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=panic']
+    extra_configs:
+      - CONFIG_LOG_EXTDICT_PANIC_FETCH=y
+
+  # Panic before the dictionary was ever read: no lazy bring-up.
+  logging.extdict.panic_uninit:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=panic_uninit']
+
+  # --------------------------------------------------------- valid images
+  logging.extdict.image.valid:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=VALID']
+
+  logging.extdict.image.empty:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=EMPTY']
+
+  logging.extdict.image.unknown_flags:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=UNKNOWN_FLAGS']
+
+  logging.extdict.image.region_addr_top:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=REGION_ADDR_TOP']
+
+  logging.extdict.image.build_id_zero:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=BUILD_ID_ZERO']
+
+  logging.extdict.image.crc_flag_clear:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=BAD_CRC_FLAG_CLEAR']
+
+  # The same broken CRC, with the check compiled out: served, by design.
+  logging.extdict.image.crc_unverified:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=BAD_CRC']
+    extra_configs:
+      - CONFIG_LOG_EXTDICT_VERIFY_CRC=n
+
+  # --------------------------------------------------- rejected images
+  logging.extdict.image.bad_magic:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=BAD_MAGIC']
+
+  logging.extdict.image.bad_version:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=BAD_VERSION']
+
+  logging.extdict.image.bad_header_len:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=BAD_HEADER_LEN']
+
+  logging.extdict.image.big_endian_flag:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=BIG_ENDIAN_FLAG']
+
+  logging.extdict.image.too_many_regions:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=TOO_MANY_REGIONS']
+
+  logging.extdict.image.short_image:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=SHORT_IMAGE']
+
+  logging.extdict.image.truncated_table:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=TRUNCATED_TABLE']
+
+  logging.extdict.image.region_len_zero:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=REGION_LEN_ZERO']
+
+  logging.extdict.image.region_off_below_header:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=REGION_OFF_BELOW_HEADER']
+
+  logging.extdict.image.region_past_image:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=REGION_PAST_IMAGE']
+
+  logging.extdict.image.region_addr_wrap:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=REGION_ADDR_WRAP']
+
+  logging.extdict.image.payload_len_mismatch:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=PAYLOAD_LEN_MISMATCH']
+
+  logging.extdict.image.bad_crc:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=BAD_CRC']
+
+  # ------------------------------------------------- foreign dictionary
+  logging.extdict.image.build_id_mismatch:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=BUILD_ID_MISMATCH']
+
+  logging.extdict.image.build_id_mismatch_strict:
+    extra_conf_files: ['custom_io.conf']
+    extra_args: ['EXTDICT_SUITE=image', 'EXTDICT_CASE=BUILD_ID_MISMATCH']
+    extra_configs:
+      - CONFIG_LOG_EXTDICT_REQUIRE_BUILD_ID_MATCH=y

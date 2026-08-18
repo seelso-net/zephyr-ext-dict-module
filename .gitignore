@@ -2,3 +2,10 @@ build/
 __pycache__/
 *.pyc
 flash.bin
+
+# Test byproducts.
+.pytest_cache/
+# twister writes its reports and build trees here and renames a previous run
+# to twister-out.1, twister-out.2, ...; --outdir may name anything else.
+twister-out/
+twister-out.*/

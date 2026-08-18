@@ -1,0 +1,38 @@
+/*
+ * Copyright (c) 2026 Adrian Soltys <adriansoltys@seelso.net>
+ *
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
+
+/*
+ * The backend renders into an emulated UART instead of the board console, so
+ * the test can read the exact bytes back with uart_emul_get_tx_data().
+ *
+ * log_backend_extdict.c picks its device the same way log_backend_uart.c does:
+ * the first entry of the 'uarts' phandle array of the zephyr,log-uart chosen
+ * node when there is one, the zephyr,console otherwise. Pointing zephyr,log-uart
+ * here leaves the native_sim console (where ztest prints its own report)
+ * untouched.
+ *
+ * The TX FIFO has to hold everything one test emits before it is drained;
+ * uart_emul_poll_out() silently discards bytes once its ring buffer is full.
+ */
+
+/ {
+	extdict_log_uart: extdict-log-uart {
+		compatible = "zephyr,log-uart";
+		uarts = <&extdict_uart0>;
+	};
+
+	extdict_uart0: uart-emul0 {
+		compatible = "zephyr,uart-emul";
+		status = "okay";
+		current-speed = <0>;
+		rx-fifo-size = <64>;
+		tx-fifo-size = <4096>;
+	};
+
+	chosen {
+		zephyr,log-uart = &extdict_log_uart;
+	};
+};

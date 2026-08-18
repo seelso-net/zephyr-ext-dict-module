@@ -1,0 +1,88 @@
+# Copyright (c) 2026 Adrian Soltys <adriansoltys@seelso.net>
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# native_sim is the only platform where this suite can exist: it compares the
+# backend against subsys/logging/log_output.c running in the same binary, and
+# that only builds where CONFIG_LOG_FMT_SECTION_STRIP is unavailable (no
+# CONFIG_LINKER_DEVNULL_SUPPORT). The dictionary path is exercised anyway - see
+# the file comment in src/main.c.
+#
+# Most scenarios are the same tests under a different prefix or color
+# configuration: every one of them ends in a byte-for-byte comparison against
+# log_output.c, so each Kconfig combination that changes a prefix field is one
+# more part of the port that is pinned.
+
+common:
+  platform_allow:
+    - native_sim
+  integration_platforms:
+    - native_sim
+  tags:
+    - extdict
+    - logging
+
+tests:
+  logging.extdict.backend: {}
+
+  # Colors off on both sides: the formatter must then emit no escape sequence
+  # at all, not an empty one.
+  logging.extdict.backend.no_color:
+    extra_configs:
+      - CONFIG_LOG_BACKEND_SHOW_COLOR=n
+      - CONFIG_LOG_EXTDICT_BACKEND_SHOW_COLOR=n
+
+  # ... and the level colors the backend honours on top of its own switch.
+  logging.extdict.backend.level_colors:
+    extra_configs:
+      - CONFIG_LOG_INFO_COLOR_GREEN=y
+      - CONFIG_LOG_DBG_COLOR_BLUE=y
+
+  # The thread field sits between the level and the source; it is the prefix
+  # field most likely to drift, and it moves the hexdump indentation with it.
+  logging.extdict.backend.thread_prefix:
+    extra_configs:
+      - CONFIG_LOG_THREAD_ID_PREFIX=y
+      - CONFIG_THREAD_NAME=y
+
+  # The domain field, printed as "<domain>/" in front of the source.
+  logging.extdict.backend.domain_prefix:
+    extra_configs:
+      - CONFIG_LOG_DOMAIN_NAME_PREFIX=y
+
+  # No source field at all.
+  logging.extdict.backend.skip_source:
+    extra_configs:
+      - CONFIG_LOG_BACKEND_SKIP_SOURCE=y
+
+  # A tag in front of the timestamp.
+  logging.extdict.backend.tag:
+    extra_configs:
+      - CONFIG_LOG_TAG_MAX_LEN=16
+
+  # 64-bit timestamps take a different path through the timestamp arithmetic
+  # both implementations carry a copy of.
+  logging.extdict.backend.timestamp_64bit:
+    extra_configs:
+      - CONFIG_LOG_TIMESTAMP_64BIT=y
+
+  # LF line ends everywhere except the dropped-message report, which both
+  # implementations hardcode to CRLF.
+  logging.extdict.backend.lf_only:
+    extra_configs:
+      - CONFIG_LOG_BACKEND_CRLF_LFONLY=y
+
+  # Every lookup goes to storage: no cache to hide a broken fetch path.
+  logging.extdict.backend.no_cache:
+    extra_configs:
+      - CONFIG_LOG_EXTDICT_CACHE_SLOTS=0
+
+  # Panic mode needs its own binary: log_panic() cannot be undone.
+  logging.extdict.backend.panic:
+    extra_args: ['EXTDICT_BACKEND_PANIC=ON']
+
+  # ... and the opposite decision, where the storage driver is declared safe to
+  # use with interrupts off.
+  logging.extdict.backend.panic_fetch:
+    extra_args: ['EXTDICT_BACKEND_PANIC=ON']
+    extra_configs:
+      - CONFIG_LOG_EXTDICT_PANIC_FETCH=y

@@ -305,7 +305,11 @@ def collect_regions(elf, names, allow_empty):
             raise GenError(f"section '{name}' is empty")
 
         base = sect['sh_addr']
-        if base + len(data) > 0xffffffff:
+        # base and len are stored in separate uint32 fields and the sum is never
+        # stored, so a region may end exactly at 2^32. Both readers agree:
+        # parse_image() below and log_extdict_core.c fault only on
+        # base + len > 2^32. Using 0xffffffff here rejected a legal geometry.
+        if base + len(data) > (1 << 32):
             raise GenError(f"section '{name}' at 0x{base:x} does not fit the "
                            f"32-bit region fields")
         if base == 0:

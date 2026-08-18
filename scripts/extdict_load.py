@@ -93,6 +93,8 @@ MIN_CHUNK = 32
 FLASH_LOAD_BUF = 256
 #: How long to wait for a single 'Written chunk' acknowledgement.
 ACK_TIMEOUT = 5.0
+#: How many times to re-pad after the target rejects the image alignment.
+MAX_ALIGN_RETRIES = 2
 MAX_CHUNK = 1024
 DEFAULT_CHUNK_DELAY = 0.002
 
@@ -635,9 +637,13 @@ def resolve_chunk(config, requested):
                         "polling, keeping the conservative %d byte chunk", MIN_CHUNK)
         return MIN_CHUNK
 
+    # int(x, 0) needs a string; DEFAULT_RX_RING is an int, so passing it as the
+    # dict default raised TypeError (which the old handler did not catch) for any
+    # .config that selects the interrupt-driven backend without naming the ring.
+    raw = config.get(KCONFIG_RX_RING)
     try:
-        ring = int(config.get(KCONFIG_RX_RING, DEFAULT_RX_RING), 0)
-    except ValueError:
+        ring = DEFAULT_RX_RING if raw is None else int(raw, 0)
+    except (TypeError, ValueError):
         ring = DEFAULT_RX_RING
 
     # One flash-load buffer per chunk, so every chunk draws exactly one
@@ -1445,12 +1451,20 @@ def provision(args, image, names, offset, partition_size, chunk):
             erased = erase_range(session, device, offset, len(image.data),
                                  partition_size, args.erase_size, first_page)
 
-        while True:
+        # A target names its write-block size once; a second disagreement means
+        # it is not answering coherently, so bound the retry rather than spin.
+        for attempt in range(MAX_ALIGN_RETRIES + 1):
             try:
                 chunks, report = load_image(session, device, offset, image.data,
                                             chunk, args.chunk_delay)
                 break
             except AlignmentError as err:
+                if attempt == MAX_ALIGN_RETRIES:
+                    raise LoadError(
+                        f"the target reported a new write-block size "
+                        f"({err.align} bytes) {MAX_ALIGN_RETRIES + 1} times running; "
+                        "it is not answering coherently. Pass --align explicitly."
+                    ) from None
                 # cmd_load() names the device's write-block size in its error
                 # message, which is the one place the host can learn it.
                 logger.warning("the target's write-block size is %d bytes, not %d; "
